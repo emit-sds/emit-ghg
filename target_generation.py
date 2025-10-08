@@ -23,6 +23,7 @@ import numpy as np
 import scipy.ndimage
 import argparse
 import h5py
+import pdb
 
 import spec_io
 
@@ -204,15 +205,68 @@ def generate_template_from_bands(centers, fwhm, params, dataset, gas, **kwargs):
     # Normalize each gaussian response to sum to 1.
     response = np.divide(response, response.sum(
         axis=0), where=response.sum(axis=0) > 0, out=response)
+    
+
+    ###################################################################################################################
+    # Baseline
     # implement resampling as matrix multiply
-    resampled = rads.dot(response)
-    lograd = np.log(resampled, out=np.zeros_like(
-        resampled), where=resampled > 0)
-    slope, _, _, _ = np.linalg.lstsq(
-        np.stack((np.ones_like(concentrations), concentrations)).T, lograd, rcond=None)
+    resampled = rads.copy().dot(response)
+    lograd = np.log(resampled, out=np.zeros_like(resampled), where=resampled > 0)
+    slope, _, _, _ = np.linalg.lstsq(np.stack((np.ones_like(concentrations), concentrations)).T, lograd, rcond=None)
     spectrum = slope[1, :] * SCALING
     target = np.stack((np.arange(1, spectrum.shape[0]+1), centers, spectrum)).T
-    return target
+    ###################################################################################################################
+
+    ###################################################################################################################
+    # Modified signal vector (more closely matched HITRAN)
+    # Change resampling order on baseline
+    #lograd_log_before = np.log(rads, out=np.zeros_like(rads), where=rads > 0)
+    #slope_log_before, _, _, _ = np.linalg.lstsq(np.stack((np.ones_like(concentrations), concentrations)).T, lograd_log_before, rcond=None)
+    #spectrum_log_before = slope_log_before[1, :].dot(response) * SCALING
+    #target_mod = np.stack((np.arange(1, spectrum_log_before.shape[0]+1), centers, spectrum_log_before)).T
+    ###################################################################################################################
+
+    #rads_resampled = []
+    #for i in np.arange(8):
+    #    rads_resampled.append(rads[i,:].dot(response))
+    #rads_resampled = np.array(rads_resampled)
+
+    #fd_log_hi = ((lograd_log_before[2,:] - lograd_log_before[0,:]) / 2000).dot(response)
+    #fd_log_lo = ((lograd[2,:] - lograd[0,:]) / 2000)
+
+    #fd_hi = ((rads[2,:] - rads[0,:]) / rads[1,:] / 2000).dot(response)
+    #fd_lo = (resampled[2,:] - resampled[0,:]) / resampled[1,:] / 2000
+
+    #from matplotlib import pyplot as plt
+    #f, a = plt.subplots(1,1)
+    #a.plot(centers, spectrum, label = 'Baseline: downsample log slope')
+    #a.plot(centers, spectrum_log_before, label = 'log slope downsample')
+    #a.plot(centers, fd_log_lo*SCALING, label = 'downsample, log, finite diff.')
+    #a.plot(centers, fd_log_hi*SCALING, label = 'log, finite diff., downsample')
+    #a.plot(centers, fd_hi*SCALING, label = 'Finite diff., then downsample (no log)')
+    #a.plot(centers, fd_lo*SCALING, label = 'Downsample then finite diff. (no log)')
+    #a.plot(centers, (resampled[1,:]/resampled[0,:]-1)/1000*SCALING, label = 'Ratio - 1')
+    #a.legend()
+    #f.show()
+
+    #--------------------------------------------------------
+    # Make series of target spectra for each CH4 amount
+    lograds = np.log(rads.dot(response))
+    dlograds = (lograds - lograds[0,:])[1:]
+    dlograds_dl = dlograds / concentrations[1:][:,np.newaxis]
+    concentrations_centered = concentrations[1:] / 2
+
+    alpha = dlograds_dl * SCALING
+
+    #from matplotlib import pyplot as plt
+    #f, a = plt.subplots(1,1)
+    #a.plot(centers, alpha.T)
+
+    target = np.concatenate([target, alpha.T], axis=1)
+    target = np.where(np.isfinite(target), target, 0.)
+    #--------------------------------------------------------
+
+    return target, concentrations
 
 
 def main(input_args=None):
@@ -264,7 +318,7 @@ def main(input_args=None):
             'Failed to load band centers and fwhm from file. Check that the specified file exists.')
     concentrations = args.concentrations
 
-    uas = generate_template_from_bands(centers,
+    target, concentrations = generate_template_from_bands(centers,
                                        fwhm,
                                        param,
                                        concentrations=concentrations,
@@ -272,9 +326,12 @@ def main(input_args=None):
                                        gas = args.gas)
 
 
-    np.savetxt(args.output, uas, delimiter=' ',
-               fmt=('%03d', '% 10.3f', '%.18f'))
-
+    #np.savetxt(args.output, uas, delimiter=' ',
+    #           fmt=('%03d', '% 10.3f', '%.18f'))
+    np.savetxt(args.output, target, delimiter=' ',
+              fmt=('%03d', '% 10.3f', '%.18f', '%.18f', '%.18f', '%.18f', '%.18f', '%.18f', '%.18f', '%.18f'))
+    np.savetxt(args.output+'_concentrations', concentrations, delimiter=' ',
+              fmt=('% 10.3f'))
 
 if __name__ == '__main__':
     main()

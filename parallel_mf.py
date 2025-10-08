@@ -125,7 +125,8 @@ def main(input_args=None):
 
     logging.info("load target library")
     library_reference = np.float64(np.loadtxt(args.library))
-    absorption_coefficients = library_reference[active_wl_idx,2]
+    absorption_coefficients = library_reference[active_wl_idx,3:]
+    concentrations = np.loadtxt(args.library + '_concentrations')
 
     logging.info('Create output file, initialized with nodata')
     outmeta = {}
@@ -197,6 +198,7 @@ def main(input_args=None):
         logging.info("applying matched filter")
         output_dat, output_uncert_dat, output_sens_dat = mf_full_scene(rad_for_mf, 
                                                                        absorption_coefficients,
+                                                                       concentrations,
                                                                        good_pixel_mask,
                                                                        noise_model_parameters,
                                                                        args)
@@ -428,7 +430,7 @@ def get_noise_equivalent_spectral_radiance(noise_model_parameters: np.array, rad
     nedl = np.abs(noise_model_parameters[:, 0] * np.sqrt(noise_plus_meas) + noise_model_parameters[:, 2])
     return nedl
 
-def mf_full_scene(rdn, absorption_coefficients, good_pixel_mask, noise_model_parameters, args, nd_buffer=0.1):
+def mf_full_scene(rdn, absorption_coefficients, concentrations, good_pixel_mask, noise_model_parameters, args, nd_buffer=0.1):
     '''Compute the matched filter for the entire scene along with sensitivity and uncertainty
     
     Args:
@@ -470,21 +472,46 @@ def mf_full_scene(rdn, absorption_coefficients, good_pixel_mask, noise_model_par
             continue
         mu = np.mean(rdn_col[good_pixel_idx,:], axis=0)
 
-        target = absorption_coefficients * mu
+        #########################################################################################################
+        # First time
+        target = absorption_coefficients[:,0] * mu
 
         normalizer = target.dot(Cinv).dot(target.T)
 
         # Matched filter
         mf_col = target.T.dot(Cinv).dot((rdn_col[no_radiance_mask,:] - mu).T) / normalizer
         mf[col, no_radiance_mask] = mf_col * args.ppm_scaling
+        #########################################################################################################
+
+        #########################################################################################################
+        # Second time
+        mf_ind = np.searchsorted(concentrations, mf_col * args.ppm_scaling) + 1
+        mf_ind = np.where(mf_ind < len(concentrations)-1, mf_ind, len(concentrations)-2)
+        a = absorption_coefficients[:,mf_ind]
+
+        target = a * mu[np.newaxis,:].T
+
+        #normalizer = target.dot(Cinv).dot(target.T)
+        target_T = np.ascontiguousarray(target.T)
+        normalizer = np.einsum('ij,jk,ik->i', target_T, Cinv, target_T)
+
+        rdn_mu = np.ascontiguousarray((rdn_col[no_radiance_mask,:] - mu))
+
+        # Matched filter
+        mf_temp = np.einsum('ij,jk,ik->i', target_T, Cinv, rdn_mu)
+        mf_col = mf_temp / normalizer
+        #mf_col = target.T.dot(Cinv).dot((rdn_col[no_radiance_mask,:] - mu).T) / normalizer
+        mf[col, no_radiance_mask] = mf_col * args.ppm_scaling
+        #########################################################################################################
 
         if args.uncert_output_file is not None:
             # Sensitivity and Uncertainty
             # This implements (s^T Cinv Sigma Cinv s) / (s^T Cinv aX) (in linear algebra notation) for the uncertainty
             # Sigma is diagonal, so we just need a standard numpy multiply, which we can also broadcast along the whole column
+            target = absorption_coefficients[:,0] * mu
             sC = target.dot(Cinv)
             numer = (sC * nedl_variance[no_radiance_mask,:]) @ sC
-            a_times_X = -1 * absorption_coefficients * rdn_col[no_radiance_mask, :]
+            a_times_X = -1 * absorption_coefficients[:,0] * rdn_col[no_radiance_mask, :]
             denom = ((target).dot(Cinv).dot(a_times_X.T))**2
             uncert_col = np.sqrt(numer/denom)
             sens_col = np.sqrt(denom) / normalizer
