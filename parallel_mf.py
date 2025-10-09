@@ -37,6 +37,8 @@ import spec_io
 import logging
 import os
 
+import pdb
+
 
 def main(input_args=None):
     parser = argparse.ArgumentParser(description="Robust MF")
@@ -473,10 +475,7 @@ def mf_full_scene(rdn, absorption_coefficients, concentrations, good_pixel_mask,
             continue
         mu = np.mean(rdn_col[good_pixel_idx,:], axis=0)
 
-        #########################################################################################################
-        # First time
-        target = absorption_coefficients[:,0] * mu
-
+        target = absorption_coefficients[:,0] * mu # Use low concetration signal vector first
         normalizer = target.dot(Cinv).dot(target.T)
 
         # Matched filter
@@ -492,36 +491,35 @@ def mf_full_scene(rdn, absorption_coefficients, concentrations, good_pixel_mask,
                 logging.warn('singular matrix in second calculation. skipping this column')
                 continue
             mu = np.mean(rdn_col[good_pixel_idx[idx],:], axis=0)
-            target = absorption_coefficients * mu
-            normalizer = target.dot(Cinv).dot(target.T)
-            mf_col = target.T.dot(Cinv).dot((rdn_col[no_radiance_mask,:] - mu).T) / normalizer
+            
+
+            #target = absorption_coefficients * mu
+            #normalizer = target.dot(Cinv).dot(target.T)
+            #mf_col = target.T.dot(Cinv).dot((rdn_col[no_radiance_mask,:] - mu).T) / normalizer
+        
+            #########################################################################################################
+            # Adapt signal vector to first round concentration lengths
+            mf_ind = np.searchsorted(concentrations, mf_col * args.ppm_scaling) + 1
+            mf_ind = np.where(mf_ind < len(concentrations)-1, mf_ind, len(concentrations)-2)
+            a = absorption_coefficients[:,mf_ind]
+
+            target = a * mu[np.newaxis,:].T
+
+            #normalizer = target.dot(Cinv).dot(target.T)
+            target_T = np.ascontiguousarray(target[:,no_radiance_mask].T)
+            normalizer = np.einsum('ij,jk,ik->i', target_T, Cinv, target_T)
+
+            rdn_mu = np.ascontiguousarray((rdn_col[no_radiance_mask,:] - mu))
+
+            # Matched filter
+            mf_temp = np.einsum('ij,jk,ik->i', target_T, Cinv, rdn_mu)
+            mf_col = mf_temp / normalizer
+            #########################################################################################################
+
         else:
             mf_col = mf_col[no_radiance_mask]
 
-        mf_col = target.T.dot(Cinv).dot((rdn_col[no_radiance_mask,:] - mu).T) / normalizer
         mf[col, no_radiance_mask] = mf_col * args.ppm_scaling
-        #########################################################################################################
-
-        #########################################################################################################
-        # Second time
-        mf_ind = np.searchsorted(concentrations, mf_col * args.ppm_scaling) + 1
-        mf_ind = np.where(mf_ind < len(concentrations)-1, mf_ind, len(concentrations)-2)
-        a = absorption_coefficients[:,mf_ind]
-
-        target = a * mu[np.newaxis,:].T
-
-        #normalizer = target.dot(Cinv).dot(target.T)
-        target_T = np.ascontiguousarray(target.T)
-        normalizer = np.einsum('ij,jk,ik->i', target_T, Cinv, target_T)
-
-        rdn_mu = np.ascontiguousarray((rdn_col[no_radiance_mask,:] - mu))
-
-        # Matched filter
-        mf_temp = np.einsum('ij,jk,ik->i', target_T, Cinv, rdn_mu)
-        mf_col = mf_temp / normalizer
-        #mf_col = target.T.dot(Cinv).dot((rdn_col[no_radiance_mask,:] - mu).T) / normalizer
-        mf[col, no_radiance_mask] = mf_col * args.ppm_scaling
-        #########################################################################################################
 
         if args.uncert_output_file is not None:
             # Sensitivity and Uncertainty
