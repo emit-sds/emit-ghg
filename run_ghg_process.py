@@ -7,7 +7,7 @@ import os
 import pdb
 import json
 
-def run_ghg_process_EMIT_cluster(fid, output_dir, execute=False):
+def run_ghg_process_EMIT_cluster(fid, output_dir, execute=False, cmd = 'srun'):
     """
     Constructs the srun command for ghg_process.py, taking the case prefix and output directory as input.
     Orbit and scene are determined via glob.
@@ -44,13 +44,7 @@ def run_ghg_process_EMIT_cluster(fid, output_dir, execute=False):
 
     state_subs_path = f"/store/emit/ops/data/acquisitions/{date_str}/emit{date_str}t{time_str}/l2a/emit{date_str}t{time_str}_{orbit}_{scene}_l2a_statesubs_b0106_v01.img"
 
-    command = [
-        "srun",
-        "-p", "debug",
-        "-N", "1",
-        "-c", "64",
-        "--mem=300G",
-        "--pty",
+    ghg_process_command = [
         "python",
         "ghg_process.py",
         l1b_rdn_img,
@@ -60,16 +54,36 @@ def run_ghg_process_EMIT_cluster(fid, output_dir, execute=False):
         l1b_bandmask_img,
         l2a_mask_img,
         os.path.join(output_dir, fid),
+        #'/store/jfahlen/EMIT_hitran_abs_coef_1atm_273K.npy',
         "--state_subs", state_subs_path,
-        "--overwrite"
-    ]
+        "--overwrite"]
+
+    srun_command = [
+        "srun",
+        "-p", "debug",
+        "-N", "1",
+        "-c", "1",
+        "--mem=30G",
+        "--pty",
+    ] + ghg_process_command
+    
+    a = [f'sbatch -N 1 -c 1 --mem=30G -o {output_dir}/log.%j.out ']
+    #b = ['--wrap="source /store/brodrick/miniconda/bin/activate; conda activate lpdaac_vitals2; export OMP_NUM_THREADS=1; export MKL_NUM_THREADS=1;']
+    b = ['--wrap="conda activate lpdaac_vitals2; export OMP_NUM_THREADS=1; export MKL_NUM_THREADS=1;']
+    sbatch_command = a + b + ghg_process_command + ['"']
+    sbatch_command = ' '.join(sbatch_command).split(' ')
+
+    if cmd == 'sbatch':
+        command = sbatch_command
+    elif cmd == 'srun':
+        command = srun_command
 
     print("Command to be executed:")
     print(" ".join(command))  # Print the command
 
     if execute:
         try:
-            subprocess.run(command, check=True)
+            subprocess.run(' '.join(command), shell=True)
             print(f"Command executed successfully for case prefix {case_prefix}.")
         except subprocess.CalledProcessError as e:
             print(f"Error executing command for case prefix {case_prefix}: {e}")
@@ -124,7 +138,7 @@ def run_ghg_process_EMIT_DAAC(fid, input_path, output_dir, execute=False):
     else:
         print("Use --execute to run the command.")
 
-def run_ghg_process_AV3_DAAC(fid, input_path, output_dir, execute=False):
+def run_ghg_process_AV3_DAAC(fid, input_path, output_dir, execute=False, cmd = 'srun'):
     """
     Constructs the srun command for ghg_process.py, taking the case prefix and output directory as input.
     Orbit and scene are determined via glob.
@@ -150,12 +164,12 @@ def run_ghg_process_AV3_DAAC(fid, input_path, output_dir, execute=False):
 
     # Make L1B MASK
     l1b_mask_command = [
-        "srun",
-        "-p", "debug",
-        "-N", "1",
-        "-c", "64",
-        "--mem=300G",
-        "--pty",
+        #"srun",
+        #"-p", "debug",
+        #"-N", "1",
+        #"-c", "64",
+        #"--mem=300G",
+        #"--pty",
         "python",
         'make_emit_masks.py',
         l1b_rdn_file,
@@ -163,24 +177,14 @@ def run_ghg_process_AV3_DAAC(fid, input_path, output_dir, execute=False):
         '/store/airborne/software/asds_data/main/l1b_rdn/kurucz_0.1nm.dat',
         l1b_mask_filename
     ]
-    print("L1B MASK command to be executed:")
-    print(" ".join(l1b_mask_command))  # Print the command
-    if execute:
-        try:
-            subprocess.run(l1b_mask_command, check=True)
-            print(f"L1B MASK command executed successfully for case prefix {fid}.")
-        except subprocess.CalledProcessError as e:
-            print(f"Error executing L1B MASK for case prefix {fid}: {e}")
-    else:
-        print("Use --execute to run the command.")
 
-    command = [
-        "srun",
-        "-p", "debug",
-        "-N", "1",
-        "-c", "1",
-        "--mem=30G",
-        "--pty",
+    ghg_process_command = [
+        #"srun",
+        #"-p", "debug",
+        #"-N", "1",
+        #"-c", "1",
+        #"--mem=30G",
+        #"--pty",
         "python",
         "ghg_process.py",
         l1b_rdn_file,
@@ -190,16 +194,36 @@ def run_ghg_process_AV3_DAAC(fid, input_path, output_dir, execute=False):
         json_file_list['BANDMASK'],
         l1b_mask_filename,
         output_dir,
+        #'/store/jfahlen/AV3_hitran_abs_coef_1atm_273K.npy',
         "--overwrite",
         '--noise_file', '/home/jfahlen/src/emit-ghg/instrument_noise_parameters/AV320250715t180536_001_L1B_RDN_76a54582_NOISE.txt'
     ]
+
+    srun_command = [
+        "srun",
+        "-p", "debug",
+        "-N", "1",
+        "-c", "64",
+        "--mem=300G",
+        "--pty",
+    ] + l1b_mask_command + [';'] + ghg_process_command
+
+    a = [f'sbatch -N 1 -c 64 --mem=300G -o {output_dir}/log.%j.out ']
+    b = ['--wrap="conda activate lpdaac_vitals2; export OMP_NUM_THREADS=1; export MKL_NUM_THREADS=1; export PYTHONPATH=~/src/py_tools:~/src/py_tools/emit/:~/src/plume_emission_rate:~/src/hapi/:~/src/SpectralUtil/spectral_util/;']
+    sbatch_command = a + b + l1b_mask_command   + [';'] + ghg_process_command + ['"']
+    sbatch_command = ' '.join(sbatch_command).split(' ')
+
+    if cmd == 'sbatch':
+        command = sbatch_command
+    elif cmd == 'srun':
+        command = srun_command
 
     print("Command to be executed:")
     print(" ".join(command))  # Print the command
 
     if execute:
         try:
-            subprocess.run(command, check=True)
+            subprocess.run(' '.join(command), shell=True)
             print(f"Command executed successfully for case prefix {fid}.")
         except subprocess.CalledProcessError as e:
             print(f"Error executing command for case prefix {fid}: {e}")
