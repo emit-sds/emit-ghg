@@ -131,7 +131,7 @@ def main(input_args=None):
             m_state, d_state = spec_io.load_data(args.state_subs, mask_type='mask')
             if args.state_subs.endswith('.nc'):
                 ind = m_state.band_names.index('H2O (g cm-2)')
-                mean_h2o = np.mean(d_state[:,:,ind])
+                mean_h2o = np.nanmean(d_state[:,:,ind])
             else:
                 ind = m_state.band_names.index('H2OSTR')
                 mean_h2o = np.mean(d_state[:,0,ind])

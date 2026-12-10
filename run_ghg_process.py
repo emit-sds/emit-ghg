@@ -256,11 +256,11 @@ if __name__ == "__main__":
     parser_av3.add_argument("--execute", action="store_true", help="Execute the command")
 
     # EMIT_DAAC mode parser
-    parser_av3 = subparsers.add_parser("EMIT_DAAC", help="Run AV3 processing")
-    parser_av3.add_argument("fid", help="The case prefix (e.g., emit20250623t173722)")
-    parser_av3.add_argument("input_path", help="Path to the input data granule, ex: .../av3_granules/AV320240914t210622_002_granule/")
-    parser_av3.add_argument("output_dir", help="The output directory")
-    parser_av3.add_argument("--execute", action="store_true", help="Execute the command")
+    parser_emit_daac = subparsers.add_parser("EMIT_DAAC", help="Run AV3 processing")
+    parser_emit_daac.add_argument("fid", help="The case prefix (e.g., emit20250623t173722)")
+    parser_emit_daac.add_argument("input_path", help="Path to the input data granule, ex: .../av3_granules/AV320240914t210622_002_granule/")
+    parser_emit_daac.add_argument("output_dir", help="The output directory")
+    parser_emit_daac.add_argument("--execute", action="store_true", help="Execute the command")
 
     args = parser.parse_args()
 
